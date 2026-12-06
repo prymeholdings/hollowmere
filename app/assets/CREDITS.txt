@@ -46,3 +46,9 @@ supplied by the owner (itch.io, GamesFromUnderground, "alien retro PS2 style mod
 distribute this model. Its walk, run, attack, cast, hit and death animations were authored for Hollowmere.
 HOLLOWMERE title logo and installer / app icon: supplied by the owner.
 Title cinematic, 3D emblem renderer, walk-speed matching and all new gore, barks and difficulty settings: original work.
+
+---- Version 0.8 additions ----
+Sound effects and music: "Dark Fantasy Soulslike SFX Pack" by Gomo Sounds (https://gomosounds.com). Credit: "Sound effects: Gomo Sounds
+(gomosounds.com)". The files are compressed to OGG and bundled in assets/gomo as part of the game only. Per the pack licence they may
+not be redistributed as standalone files and may not be used to train or improve AI models. The pack was generated with Stable Audio
+(Stability AI Community License). The game plays them by file name (assets/gomo/manifest.json); see tools/gomo-import.py.

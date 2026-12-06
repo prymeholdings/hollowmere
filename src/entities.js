@@ -14,6 +14,24 @@ import { REAL_OK, buildReal, RealChar, ARMOR_KIND, armorKey, fullLook, realFor, 
 import { goreKind } from './gore.js';
 import { ENEMIES } from './data.js';
 import { daylight } from './daynight.js';
+import { gplay } from './audio.js';
+
+// Gomo pack voices for the big foes. No dragons exist in the Wells, so the dragon set voices Mother of Cinders and the
+// Hollow King; the giant knight set voices brutes and the armoured guardians. Events the pack lacks stay silent.
+const bigKind = (e) => (e.data.name === 'Mother of Cinders' || e.data.final ? 'dragon' : e.data.shape === 'brute' || (e.boss && e.data.shape === 'skel_warrior') ? 'giant' : e.boss ? null : e.data.shape === 'skel_warrior' || e.data.shape === 'skel_minion' ? 'soldier' : e.data.shape === 'beast' && e.data.hp >= 36 ? 'hound' : null);
+const BIG_EV = { dragon: { roar: 'ancient_dragon_roar', fire: 'ancient_dragon_breathe_fire', wings: 'ancient_dragon_flap_wings', die: 'ancient_dragon_roar' }, giant: { roar: 'giant_knight_roar', die: 'giant_knight_die', slam: 'giant_knight_slam' },
+  // pre-bound for the pack's next enemy drops (silent until the files exist): hollow soldier = armoured skeletons, plague hound = the big beasts
+  soldier: { attack: 'hollow_soldier_attack', hurt: 'hollow_soldier_hurt', die: 'hollow_soldier_die' }, hound: { roar: 'plague_hound_growl', attack: 'plague_hound_bite', die: 'plague_hound_die' } };
+export function enemySound(e, what) {
+  if (e.sndKind === undefined) e.sndKind = bigKind(e);
+  const ev = e.sndKind && BIG_EV[e.sndKind][what]; if (!ev) return false;
+  const d = G.player ? flatDist(e.pos, G.player.pos) : 0;
+  return gplay(ev, { gain: e.boss ? 1 : 0.8, dist: d, ref: 22, min: 0.25, jitter: 0.03, rate: what === 'die' && e.sndKind === 'dragon' ? 0.7 : 1 });
+}
+export const isGiant = (e) => (e.sndKind === undefined ? (e.sndKind = bigKind(e)) : e.sndKind) === 'giant';
+const SMALL = { soldier: 1, hound: 1 };
+let strike = null; // what kind of player attack is applying damage right now: 'melee' | 'arrow' | null (spells, traps...)
+const ARMOURED = (e) => e.data.shape.startsWith('skel_') || e.data.shape === 'brute';
 
 const tmp = new THREE.Vector3();
 const DMG_COLORS = { phys: '#ffffff', fire: '#ffa040', frost: '#9fdcff', storm: '#c6b8ff', poison: '#9dff7a', arcane: '#b8a0ff', light: '#fff0a0', dark: '#c070e0', bleed: '#ff4a4a' };
@@ -180,7 +198,7 @@ export class Player extends Entity {
     const clipDur = this.model.clips[anim]?.duration || 1;
     const ts = Math.max(1, clipDur * aspd * 1.15);
     this.model.once(anim, { timeScale: ts });
-    sfx('swing');
+    { const wt = G.equipment.weapon ? typeOf(G.equipment.weapon) : null; sfx(this.ranged === 'bolt' ? 'bowdraw' : this.ranged ? 'swing' : wt?.two ? 'pheavy' : 'plight'); }
     const hitDelay = (clipDur * (this.ranged ? 0.3 : 0.4)) / ts;
     this.pendingHit = { e, t: hitDelay };
   }
@@ -190,6 +208,7 @@ export class Player extends Entity {
     const dir = e.pos.clone().sub(from).setY(0).normalize();
     from.addScaledVector(dir, 0.6);
     const magic = this.ranged === 'magic';
+    if (!magic) sfx('bowshoot');
     const el = elementalDamage();
     const col = magic ? (el.fire ? 0xff7a1a : el.cold ? 0x9fdcff : el.light ? 0xc6b8ff : el.poison ? 0x77ee33 : 0xb48cff) : 0xd8d8d0;
     const p = new Projectile(dir, 0, 'enemy', col, { trail: magic ? col : null, kind: 'phys', blade: !magic, size: 0.16, speed: magic ? 18 : 24, life: 0.8, onHit: (n) => this.doHit(n) });
@@ -203,7 +222,9 @@ export class Player extends Entity {
     if (crit) d *= critMult();
     const el = elementalDamage();
     d += el.fire + el.light;
+    strike = this.ranged === 'bolt' ? 'arrow' : this.ranged ? null : 'melee';
     e.takeDamage(d, crit, el.fire > el.light ? (el.fire > 0 ? 'fire' : 'phys') : el.light > 0 ? 'storm' : 'phys');
+    strike = null;
     if (el.cold > 0 && !e.dead) { e.slowT = Math.max(e.slowT || 0, 1.5); e.takeDamage(el.cold, false, 'frost'); }
     if (el.poison > 0 && !e.dead) e.applyDot(el.poison * 1.2, 3, 'poison');
     if (el.fire > 0) G.main.fx.emit(e.pos.clone().setY(1), { count: 5, color: 0xff7a22, speed: 2, life: 0.4, size: 0.35, rise: 1 });
@@ -436,6 +457,8 @@ export class Enemy extends Entity {
     if (kind === 'storm' && Math.random() < stunChance()) this.stunT = Math.max(this.stunT || 0, 0.5);
     this.hp -= d;
     this.lastDmg = d; this.lastCrit = !!crit; if (crit) this.critHit = true;
+    if (!this.aggro) enemySound(this, 'roar');
+    else if (SMALL[this.sndKind] && Math.random() < 0.5) enemySound(this, 'hurt');
     this.aggro = true;
     this.hitT = 0.15;
     this.char?.flash?.(crit ? 1.6 : 1);
@@ -445,7 +468,8 @@ export class Enemy extends Entity {
     }
     G.main.gore.hit(this.pos, goreKind(this.data), Math.min(1, d / this.maxHp * 2.2 + (crit ? 0.25 : 0)), G.player ? G.player.pos : null);
     if (Settings.damageNumbers) G.main.floatText(this.pos, Math.round(d) + (crit ? '!' : ''), crit ? '#ffdd33' : DMG_COLORS[kind] || '#fff', crit ? 30 : 22, this.pickH * 2.2);
-    sfx(crit ? 'crit' : 'hit');
+    if (strike === 'melee') sfx(ARMOURED(this) ? 'armor' : 'flesh'); else if (strike === 'arrow') sfx('arrowhit'); else sfx(crit ? 'crit' : 'hit');
+    if (crit) { gplay('critical_blow_bone_crack', { gain: 0.8, min: 0.1 }); gplay('critical_blow_blood_splatter', { gain: 0.7, min: 0.1, at: 0.03 }); }
     if (G.player) G.player.lastHit = this;
     if (this.hp <= 0) this.die();
     else {
@@ -455,7 +479,8 @@ export class Enemy extends Entity {
   }
   die() {
     this.dead = true;
-    sfx('die');
+    if (!enemySound(this, 'die')) sfx('die');
+    if (this.elite && !this.boss) sfx('felled');
     // body hits the floor: a dust puff once the fall lands
     if (this.char) { const at = this.pos.clone(); setTimeout(() => { if (G.level && this.root.parent) { G.main.fx.emit(at.setY(0.15), { count: 14, color: 0x8a7a66, speed: 1.6, life: 0.9, size: 0.7, rise: 0.25 }); } }, 650); }
     addXp(this.xp);
@@ -562,7 +587,7 @@ export class Enemy extends Entity {
     const tg = this.pickTarget();
     if (!tg) { this.char?.play('Idle'); return; }
     const dist = flatDist(tg.pos, this.pos);
-    if (!this.aggro && flatDist(pl.pos, this.pos) < 9) this.aggro = true;
+    if (!this.aggro && flatDist(pl.pos, this.pos) < 9) { this.aggro = true; enemySound(this, 'roar'); }
     if (this.boss && this.aggro && this.bossThink(dt, tg)) return;
     if (!this.aggro) { this.char?.play('Idle'); if (!this.char) this.model.rotation.y = Math.sin(this.t * 0.5) * 0.5; return; }
     if (dist > 30) { this.aggro = false; return; }
@@ -589,6 +614,7 @@ export class Enemy extends Entity {
             p.root.position.copy(this.pos).addScaledVector(dir, 0.7);
             G.level.add(p);
           } else if (flatDist(target.pos, this.pos) < range + 1) {
+            enemySound(this, isGiant(this) ? 'slam' : 'attack');
             target.takeDamage(this.dmg * rand(0.8, 1.2));
             G.main.fx.emit(target.pos.clone().setY(0.9), { count: 8, color: 0xffd9a0, speed: 3.5, life: 0.25, size: 0.35, rise: 0.2 });
           }
@@ -599,6 +625,7 @@ export class Enemy extends Entity {
       if (this.repath <= 0) { this.repath = 0.4 + Math.random() * 0.3; this.path = G.level.findPath(this.pos, tg.pos); }
       moving = this.followPath(this.path, this.speed * (this.slowT > 0 ? 0.5 : 1), dt);
     }
+    this.walking = moving && this.aggro;
     if (this.char && this.char.isReal) this.char.locomote(moving ? this.speed * (this.slowT > 0 ? 0.5 : 1) : 0);
     else if (this.char) this.char.play(moving ? (this.isSkel ? 'Running_C' : 'Running_A') : 'Idle', 0.2, moving ? this.speed / 4.5 : 1);
     for (const o of G.level.entities) {
@@ -716,7 +743,7 @@ Enemy.prototype.bossThink = function (dt, tg) {
     this.char?.once('Spellcast_Raise', { timeScale: 1 });
     fx.ring(this.pos, K.color, 4, 0.8); fx.flash(this.pos, K.color, 40, 0.8); G.main.shake(0.5);
     G.main.ui.banner(this.data.name, b.phase === 2 ? 'grows furious!' : 'is desperate - beware!');
-    sfx('nova');
+    sfx('nova'); enemySound(this, 'roar');
     this.bossSummon(K, 1 + b.phase);
   }
   if (!b.enraged && b.fightT > 110) {
@@ -734,6 +761,9 @@ Enemy.prototype.bossThink = function (dt, tg) {
   const act = pool[b.step++ % pool.length];
   b.cd = (b.phase === 3 ? 3.2 : b.phase === 2 ? 4.2 : 5.2) * (b.enraged ? 0.7 : 1);
   const pl = G.player, D = this.dmg;
+  if (this.sndKind === undefined) this.sndKind = bigKind(this);
+  if (this.sndKind === 'dragon') enemySound(this, act === 'nova' || act === 'meteors' ? 'fire' : act === 'summon' ? 'roar' : 'wings');
+  else if (this.sndKind === 'giant') enemySound(this, act === 'summon' ? 'roar' : 'slam');
   switch (act) {
     case 'slam': {
       const at = tg.pos.clone(), r = 2.6 + b.phase * 0.3;

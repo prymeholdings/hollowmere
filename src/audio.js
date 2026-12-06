@@ -1,5 +1,9 @@
-// Original procedural music and sound effects, generated with the Web Audio API.
+// Music and sound effects. The canon sounds are the Gomo Sounds pack (see gomo.js and the bindings below); the original
+// procedural music and effects generated with the Web Audio API stay as the fallback and for the effects the pack lacks.
+import * as GM from './gomo.js';
 export const Audio = {
+  soundtrack: 'gomo', // 'gomo' = the Hollowmere pack, 'mine' = the owner's own tracks and the generated music
+  spell: null,
   ctx: null, master: null, music: null, sfxBus: null, reverb: null,
   vol: { master: 0.8, music: 0.55, sfx: 0.8 },
   track: null, nextBeat: 0, beat: 0, timer: null, intensity: 0,
@@ -12,6 +16,8 @@ function ctx() {
   Audio.master = C.createGain(); Audio.master.connect(C.destination);
   Audio.music = C.createGain(); Audio.music.connect(Audio.master);
   Audio.sfxBus = C.createGain(); Audio.sfxBus.connect(Audio.master);
+  Audio.amb = C.createGain(); Audio.amb.connect(Audio.master);
+  GM.bind(C, { sfx: Audio.sfxBus, music: Audio.music, amb: Audio.amb });
   // generated reverb impulse
   const len = C.sampleRate * 3;
   const buf = C.createBuffer(2, len, C.sampleRate);
@@ -27,6 +33,7 @@ export function applyVolumes() {
   Audio.master.gain.value = Audio.vol.master;
   Audio.music.gain.value = Audio.vol.music * 0.5;
   Audio.sfxBus.gain.value = Audio.vol.sfx;
+  Audio.amb.gain.value = Audio.vol.music * 0.5;
 }
 export function unlockAudio() { const C = ctx(); if (C.state === 'suspended') C.resume(); if (pendingEl && pendingEl === fileSrc) { pendingEl.play().catch(() => {}); pendingEl = null; } }
 
@@ -109,23 +116,53 @@ function playFile(name, url) {
 // warm the next track so switching floors or entering a dungeon starts instantly
 export function preloadMusic(name) { const url = FILE_TRACKS[name]; if (!url || fileEls[url] || !Audio.ctx) return; const el = document.createElement('audio'); el.preload = 'auto'; el.src = new URL(url, document.baseURI).href; el.loop = true; try { Audio.ctx.createMediaElementSource(el).connect(Audio.music); } catch (e) { /* ignore */ } fileEls[url] = el; }
 
+// Gomo pack music for each of the game's tracks. Dungeon floors and the night town keep the owner's own tracks
+// (the owner asked for those) with the pack's ambience layered under them; 'lament' only exists in the pack.
+const MUSIC_GOMO = { menu: 'main_theme_loop', town: 'bonfire_rest_loop', boss: 'boss_battle_loop', boss_deep: 'boss_battle_loop', final: 'boss_battle_loop', lament: 'lament_loop' };
 export function playMusic(name) {
   ctx();
+  if (Audio.track === name) return;
+  const ev = Audio.soundtrack === 'mine' ? null : MUSIC_GOMO[name];
+  if (name === 'lament' && !ev) return;
+  if (ev && GM.Gomo.state !== -1) {
+    const C = Audio.ctx;
+    Audio.track = name; stopFile(); Audio.fileTrack = name; Audio.beat = 0; // fileTrack stops the generated music
+    Audio.music.gain.cancelScheduledValues(C.currentTime);
+    Audio.music.gain.setValueAtTime(Audio.vol.music * 0.5, C.currentTime);
+    GM.whenReady(() => {
+      if (Audio.track !== name) return;
+      if (!GM.musicStart(ev, 2.5)) { Audio.fileTrack = null; Audio.track = null; if (name !== 'lament') playMusicOwn(name); }
+    });
+    return;
+  }
+  playMusicOwn(name);
+}
+export function refreshMusic() { const t = Audio.track; if (!t) return; Audio.track = null; GM.musicStop(1); playMusic(t); }
+function playMusicOwn(name) {
   if (Audio.track === name) return;
   // the same recording under another name (e.g. a new depth band): keep it playing, no restart
   const url = FILE_TRACKS[name];
   if (url && fileSrc && fileSrc === fileEls[url] && !fileSrc.paused) { Audio.track = name; Audio.fileTrack = name; return; }
   Audio.track = name;
+  const wasPack = !!GM.Gomo.music;
+  GM.musicStop(1.5);
   stopFile(); Audio.fileTrack = null;
   Audio.beat = 0;
   const C = Audio.ctx;
-  Audio.music.gain.cancelScheduledValues(C.currentTime);
-  Audio.music.gain.setValueAtTime(0.0001, C.currentTime);
-  Audio.music.gain.linearRampToValueAtTime(Audio.vol.music * 0.5, C.currentTime + 2.5);
+  if (!wasPack) {
+    Audio.music.gain.cancelScheduledValues(C.currentTime);
+    Audio.music.gain.setValueAtTime(0.0001, C.currentTime);
+    Audio.music.gain.linearRampToValueAtTime(Audio.vol.music * 0.5, C.currentTime + 2.5);
+  }
   Audio.nextBeat = C.currentTime + 0.2;
   if (FILE_TRACKS[name]) playFile(name, FILE_TRACKS[name]);
   if (!Audio.timer) Audio.timer = setInterval(schedule, 80);
 }
+// ambience: low loops from the pack under the music, set as [[event, gain], ...]
+export function setAmbience(list) { Audio.ambWant = list; if (GM.Gomo.state === -1) return; ctx(); GM.whenReady(() => GM.ambienceSet(Audio.ambWant)); }
+export const gplay = (ev, o) => GM.play(ev, o);
+export const ghas = (ev) => GM.has(ev);
+export { layer, setLayer, dropLayer } from './gomo.js';
 
 function schedule() {
   const C = Audio.ctx;
@@ -263,8 +300,52 @@ const LAYERS = {
   heal: [['revive', { gain: 0.5 }]],
   door: [['land', { gain: 0.5, rate: 0.55 }]],
 };
+// ---- Gomo pack bindings: game sound kind -> pack event (+ options). The generated sound named in fb (or the kind
+// itself) still plays when the pack is not available. Add a line here to bind a new event; the pack file just has to exist.
+const KIND = {
+  ui: { ev: 'click', gain: 0.5, jitter: 0.03 },
+  menu: { ev: 'open_menu', gain: 0.6, fb: 'ui' },
+  error: { ev: 'error', gain: 0.6, min: 0.25, fb: 'ui' },
+  pick: { ev: 'pick_up_item', gain: 0.8 },
+  gold: { ev: 'pick_up_item', gain: 0.55, rate: 1.3 },
+  level: { ev: 'level_up', gain: 0.9, min: 0.6 },
+  felled: { ev: 'enemy_felled', gain: 0.9, fb: 'legend' },
+  youdied: { ev: 'you_died', gain: 1, fb: 'die' },
+  hurt: { ev: 'player_hurt', gain: 0.85, min: 0.45 },
+  pdie: { ev: 'player_die', gain: 1, fb: 'die' },
+  drink: { ev: 'player_drink_flask', gain: 0.8, fb: 'heal' },
+  dodge: { ev: 'player_dodge_roll', gain: 0.8, fb: 'blink' },
+  plight: { ev: 'player_light_attack', gain: 0.65, jitter: 0.05, min: 0.08, fb: 'swing' },
+  pheavy: { ev: 'player_heavy_attack', gain: 0.75, jitter: 0.05, min: 0.08, fb: 'swing' },
+  heal: { ev: 'healing_miracle_cast', gain: 0.8 },
+  bowdraw: { ev: 'longbow_draw', gain: 0.6, fb: 'swing' },
+  bowshoot: { ev: 'longbow_shoot', gain: 0.7, fb: 'swing' },
+  arrowhit: { ev: 'longbow_arrow_impact', gain: 0.7, fb: 'hit' },
+  flesh: { ev: 'longsword_hit_flesh', gain: 0.75, fb: 'hit' },
+  armor: { ev: 'longsword_hit_armor', gain: 0.8, fb: 'hit' },
+  chest: { ev: 'treasure_chest_open', gain: 0.9, fb: 'pick' },
+  kindle: { ev: 'bonfire_kindle', gain: 0.9, fb: 'buff' },
+  cathdoor: { ev: 'cathedral_door_open', gain: 0.85, fb: 'door' },
+  fog: { ev: 'fog_gate_pass', gain: 0.8, fb: 'door' },
+};
+// the spell being cast decides how the shared cast / impact sounds are voiced (set from cast() and castNew()):
+// element -> fire: fire_sorcery_cast + _explode; dark and poison: dark_sorcery_cast; holy: healing_miracle_cast;
+// frost, storm, arcane and physical skills keep the generated sounds.
+export function spellCtx(el) { Audio.spell = { el, t: performance.now() }; }
+const CAST_KINDS = { fire: 1, zap: 1, nova: 1, buff: 1 };
+function spellSound(kind) {
+  const sp = Audio.spell; if (!sp) return false;
+  const age = performance.now() - sp.t;
+  const ev = kind === 'boom' ? (sp.el === 'fire' && age < 3000 ? 'fire_sorcery_explode' : null)
+    : CAST_KINDS[kind] && age < 300 ? (sp.el === 'fire' ? 'fire_sorcery_cast' : sp.el === 'dark' || sp.el === 'poison' ? 'dark_sorcery_cast' : sp.el === 'holy' ? 'healing_miracle_cast' : null) : null;
+  return ev ? GM.play(ev, { gain: 0.85, jitter: 0.03, min: 0.05 }) : false;
+}
 export function sfx(kind) {
   if (!Audio.ctx || Audio.ctx.state !== 'running') return;
+  if (spellSound(kind)) return;
+  const K = KIND[kind];
+  if (K && GM.has(K.ev)) { if (GM.play(K.ev, K)) return; if (K.fb) kind = K.fb; }
+  else if (K && K.fb) kind = K.fb;
   loadSamples();
   const L = LAYERS[kind]; if (L) for (const [n, o] of L) sample(n, o);
   const t = Audio.ctx.currentTime;

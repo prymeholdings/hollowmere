@@ -1,3 +1,6 @@
+import { spellCtx } from './audio.js';
+// element of each school, for the sorcery sounds (see audio.js)
+const SPELL_EL = { Fire: 'fire', Elements: 'fire', Storm: 'storm', Frost: 'frost', Light: 'holy', Death: 'dark', Poison: 'poison' };
 import * as THREE from 'three';
 import { G, stat, rollDamage, maxHp, critChance, critMult, itemBonus } from './state.js';
 import { Projectile, Ally } from './entities.js';
@@ -228,6 +231,7 @@ export function cast(id, at, targetEnt) {
   const P = G.player;
   if (id === 'blink' && (!G.level.walkable(at) || flatDist(at, P.pos) > 12)) { G.main.flash("Can't step there"); return false; }
   G.mp -= s.cost();
+  spellCtx(SPELL_EL[s.school] || null);
   G.cds[id] = s.cdv();
   P.face(at);
   P.path = [];
@@ -361,7 +365,7 @@ export function cast(id, at, targetEnt) {
       fx.emit(at.clone().setY(1), { count: 40, color: 0xaa66ff, speed: 3, life: 0.6, size: 0.6 });
       fx.flash(at, 0x9966ff, 20, 0.3);
       G.main.snapCameraSoft();
-      sfx('blink');
+      sfx('dodge');
       break;
     }
     case 'warcry': {

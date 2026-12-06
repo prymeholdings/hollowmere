@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { G, stat, rollDamage, maxHp, maxMp, critChance, critMult, itemBonus } from './state.js';
 import { Projectile, Ally } from './entities.js';
 import { flatDist, sfx, pick } from './util.js';
+import { spellCtx } from './audio.js';
 import { petBonus } from './pets.js';
 import { zones } from './skills.js';
 import { PERKS } from './perks.js';
@@ -96,6 +97,7 @@ export function castNew(id, ctx) {
   const { P, fx, pos, dir, at } = ctx;
   const o = s.o;
   const kind = o.kind || 'phys';
+  spellCtx(kind === 'light' ? 'holy' : kind);
   switch (s.kind) {
     case 'bolt': {
       const n = o.n || 1, spread = o.spread || 0.5;
@@ -267,7 +269,7 @@ export function castNew(id, ctx) {
       }
       if (o.buff) G.buffs[o.buff] = o.buffDur || 3;
       fx.flash(end, o.color, 24, 0.3);
-      sfx(o.land ? 'boom' : 'blink');
+      sfx('dodge'); if (o.land) sfx('boom');
       break;
     }
     case 'melee': { // a heavy hit on the best foe near the cursor

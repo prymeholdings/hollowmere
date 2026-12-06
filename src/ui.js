@@ -193,6 +193,7 @@ export class UI {
   toast(t, bad = false) {
     const f = $('#toast'); f.textContent = t; f.className = 'on' + (bad ? ' bad' : '');
     clearTimeout(this.toastT); this.toastT = setTimeout(() => (f.className = ''), 1800);
+    if (bad) sfx('error');
   }
   saveNow() {
     const ok = saveGame();
@@ -205,7 +206,7 @@ export class UI {
     if (!lastSaved) return 'Not saved yet this session';
     return 'Last saved ' + new Date(lastSaved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
-  flash(t) { const f = $('#flash'); f.textContent = t; clearTimeout(this.flashT); this.flashT = setTimeout(() => (f.textContent = ''), 1200); }
+  flash(t) { sfx('error'); const f = $('#flash'); f.textContent = t; clearTimeout(this.flashT); this.flashT = setTimeout(() => (f.textContent = ''), 1200); }
   banner(t, sub = '') {
     const b = $('#banner'); b.innerHTML = t + (sub ? `<small>${sub}</small>` : ''); b.classList.add('on');
     clearTimeout(this.bannerT); this.bannerT = setTimeout(() => b.classList.remove('on'), 2600);
@@ -465,7 +466,7 @@ export class UI {
   }
   toggle(name) { if (this.open[name]) this.close(name); else this.show(name); }
   show(name, ...args) {
-    sfx('ui');
+    sfx('menu');
     this.close(name);
     const fn = { inv: this.renderInv, char: this.renderChar, skills: this.renderSkills, shop: this.renderShop, quest: this.renderQuest, pause: this.renderPause, settings: this.renderSettings, forge: this.renderForge, pet: this.renderPet, wardrobe: this.renderWardrobe, zodiac: this.renderZodiac }[name];
     if (fn) fn.call(this, ...args);
@@ -901,6 +902,7 @@ export class UI {
     const slider = (key, label) => `<div class="setrow"><span>${label}</span><span><input type="range" min="0" max="100" value="${Math.round(Settings[key] * 100)}" data-k="${key}"> <span id="sv-${key}">${Math.round(Settings[key] * 100)}%</span></span></div>`;
     const check = (key, label) => `<div class="setrow"><span>${label}</span><input type="checkbox" data-c="${key}" ${Settings[key] ? 'checked' : ''}></div>`;
     body.innerHTML = `<h3><span>Audio</span></h3>${slider('master', 'Master volume')}${slider('music', 'Music')}${slider('sfx', 'Sound effects')}
+      <div class="setrow"><span>Soundtrack <small class="muted">(my tracks = the town, title and boss songs I supplied)</small></span><select id="set-st"><option value="gomo">Hollowmere sound pack</option><option value="mine">My tracks and generated music</option></select></div>
       <h3><span>Graphics</span></h3>
       <div class="setrow"><span>Quality</span><select id="set-q"><option value="low">Low (fastest)</option><option value="medium">Medium (glow, SMAA)</option><option value="high">High (ambient occlusion, MSAA, soft shadows)</option><option value="ultra">Ultra (sharper shadows, full resolution)</option></select></div>
       <div class="setrow"><span>Render scale <small class="muted">(lower is faster)</small></span><span><input type="range" min="50" max="100" step="5" value="${Math.round((Settings.renderScale || 1) * 100)}" id="set-rs"> <span id="sv-rs">${Math.round((Settings.renderScale || 1) * 100)}%</span></span></div>
@@ -938,6 +940,8 @@ export class UI {
       <h3><span>Controls</span></h3><div class="muted" style="line-height:1.6">Xbox and PlayStation controllers work everywhere: left stick moves, A/✕ attacks and talks, X/□ Y/△ B/○ LB/L1 RB/R1 cast your skills, LT/RT (L2/R2) drink potions, and in menus the d-pad moves the highlight, A/✕ selects, B/○ goes back, LB/RB switch tabs.<br>Left-click: move, attack, pick up, talk · Right-click / Q W E R: skills · 1 / 2: potions · T: town portal · V: auto-attack on/off · P: companion · I: inventory · C: character · K: skills · J: quest · Z: zodiac stars · Tab: big map · Alt: show item names · Mouse wheel: zoom · F5: save · Esc: menu</div>
       <div style="text-align:center;margin-top:12px"><button class="primary" id="set-done">Done</button></div>`;
     $('#set-q', body).value = Settings.quality;
+    $('#set-st', body).value = Settings.soundtrack === 'mine' ? 'mine' : 'gomo';
+    $('#set-st', body).onchange = (e) => { Settings.soundtrack = e.target.value; saveSettings(); };
     $('#set-grit', body).value = Settings.grit || 'gritty';
     $('#set-grit', body).onchange = (e) => { Settings.grit = e.target.value; saveSettings(); this.main.applyGrit?.(); msg('Art style applies fully the next time you enter a level.', '#9fd8a0'); };
     $('#set-gore', body).value = Settings.gore || 'max';
@@ -1329,7 +1333,7 @@ export class UI {
       <button id="m-new">${chars.length ? 'New Hero' : 'New Hero'}</button>
       <button id="m-set">Settings</button>
       ${window.hm ? '<button id="m-quit">Quit</button>' : ''}
-      <div class="foot">An original action RPG · v0.7.9 · 3D models by Kay Lousberg (KayKit, CC0), MakeHuman + ara3d humans (CC0/MIT) · Music: owner-supplied tracks, boss theme by cynicmusic (CC0)</div>`;
+      <div class="foot">An original action RPG · v0.8.0 · 3D models by Kay Lousberg (KayKit, CC0), MakeHuman + ara3d humans (CC0/MIT) · Sound effects and music: Gomo Sounds (gomosounds.com) · Extra music: owner-supplied tracks, boss theme by cynicmusic (CC0)</div>`;
     $('#m-new').onclick = () => { sfx('ui'); if (chars.length >= MAX_CHARS) this.toast(`You can keep ${MAX_CHARS} heroes. Delete one first.`, true); else this.main.openCreation(); };
     m.querySelectorAll('[data-play]').forEach((b) => (b.onclick = () => { sfx('ui'); this.main.continueGame(b.dataset.play); }));
     m.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => {

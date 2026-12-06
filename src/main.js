@@ -49,7 +49,7 @@ setItemLook(lookOf);
 setRealItemLook(lookOf);
 import { G, reset, msg, saveGame, loadGame, hasSave, savedLoc, maxHp, maxMp, itemBonus, tick, addFame, restockShop, MAX_FLOOR, MAX_LEVEL, weaponDamage, socketGem } from './state.js';
 import { Level } from './level.js';
-import { Player, Pet, Loot } from './entities.js';
+import { Player, Pet, Loot, isGiant } from './entities.js';
 import { UI } from './ui.js';
 import { generate } from './items.js';
 import { flatDist, rand } from './util.js';
@@ -59,7 +59,7 @@ import { FX } from './fx.js';
 import { Gore } from './gore.js';
 import { beforeRender, afterRender } from './perf.js';
 import { Atmos } from './atmos.js';
-import { sfx, playMusic, unlockAudio, preloadMusic, Audio as AudioState } from './audio.js';
+import { sfx, playMusic, unlockAudio, preloadMusic, Audio as AudioState, setAmbience, layer, setLayer, dropLayer, gplay } from './audio.js';
 import { Settings, loadSettings, saveSettings } from './settings.js';
 import { CLASSES, SKILLS, PET_COATS, cast, canCast, updateZones, clearZones } from './skills.js';
 import { box, sphere, cone } from './util.js';
@@ -161,7 +161,7 @@ class Main {
     document.addEventListener('visibilitychange', () => { if (document.hidden) auto(); });
     this.ui.showMenu();
     this.menuScene();
-    playMusic('menu');
+    playMusic('menu'); setAmbience([]);
     if (/[?&]resume=1/.test(location.search) && hasSave()) setTimeout(() => { this.continueGame(); this.flash('Hollowmere recovered from a crash and put you back at your last autosave.'); }, 800);
     if (localStorage.getItem('hollowmere_ctxlost')) {
       localStorage.removeItem('hollowmere_ctxlost');
@@ -362,7 +362,7 @@ class Main {
     this.ui.closeAll();
     this.ui.showMenu();
     this.menuScene();
-    playMusic('menu');
+    playMusic('menu'); setAmbience([]);
   }
 
   clearLevel() {
@@ -408,6 +408,7 @@ class Main {
       if (floor > G.deepest) {
         G.deepest = floor;
         if (floor > 1 && floor % 5 === 1) addFame(5 * floor);
+        if (floor % 10 === 0) sfx('kindle');
         if (floor % 10 === 0) msg(`Checkpoint reached! You can now start from Floor ${floor} at the Old Well, even after falling.`, '#ffd84d');
       }
       this.ui.banner(`Floor ${floor}`, floor % 5 === 0 ? 'A guardian stirs in the deep' : 'The Sunken Wells');
@@ -416,7 +417,8 @@ class Main {
       setTimeout(() => Barks.hero(floor % 5 === 0 ? 'boss' : 'down', 0.8, 0), 1500);
     } else if (kind === 'interior') { this.ui.banner(L.title, 'Hollowmere'); playMusic(daylight() < 0.25 ? 'town_night' : 'town'); }
     else { if (arrive !== 'door') this.ui.banner('Hollowmere', 'A lantern-lit town above the Wells'); playMusic(daylight() < 0.25 ? 'town_night' : 'town'); setTimeout(() => preloadMusic('dungeon'), 4000); Barks.reset(); if (arrive !== 'door') setTimeout(() => Barks.hero('town', 0.5, 0), 1500); }
-    sfx('door');
+    sfx(kind === 'dungeon' ? 'fog' : kind === 'interior' || arrive === 'door' ? 'cathdoor' : 'door');
+    this.levelAmbience(kind, floor, arrive);
     saveGame();
   }
 
@@ -447,7 +449,7 @@ class Main {
       sfx('legend');
       return;
     }
-    addFame(25 + f * 4); this.ui.banner('Guardian slain!', 'Your fame grows'); sfx('legend');
+    addFame(25 + f * 4); this.ui.banner('Guardian slain!', 'Your fame grows'); sfx('felled');
   }
   magicFind() { return Math.round(itemBonus('magic_find') + (G.buffs.wealth > 0 ? 50 : 0) + (G.skills.fortune || 0) * 8 + petBonus('magic_find')); }
   goldFind() { return Math.round(itemBonus('gold_find') + (G.buffs.wealth > 0 ? 100 : 0) + (G.skills.fortune || 0) * 8 + petBonus('gold_find')); }
@@ -477,9 +479,9 @@ class Main {
     const lost = Math.floor(G.gold * 0.1);
     G.gold -= lost;
     this.holding = false;
-    sfx('die');
+    sfx('pdie');
     Barks.hero('death', 1, 0);
-    setTimeout(() => { this.ui.closeAll(); this.ui.death(lost); }, 1400);
+    setTimeout(() => { this.ui.closeAll(); this.ui.death(lost); sfx('youdied'); playMusic('lament'); }, 1400);
   }
   respawn() {
     G.hp = maxHp(); G.mp = maxMp();
@@ -491,16 +493,16 @@ class Main {
     if (e.type === 'loot') { e.pickup(); this.ui.refresh(); return; }
     if (e.type === 'interact' && e.kind !== 'villager') Barks.npc(e);
     switch (e.kind) {
-      case 'merchant': this.ui.show('shop'); this.ui.show('inv'); sfx('ui'); break;
-      case 'quest': this.ui.show('quest'); sfx('ui'); break;
-      case 'blacksmith': this.ui.show('forge'); this.ui.show('inv'); sfx('ui'); break;
+      case 'merchant': this.ui.show('shop'); this.ui.show('inv'); break;
+      case 'quest': this.ui.show('quest'); break;
+      case 'blacksmith': this.ui.show('forge'); this.ui.show('inv'); break;
       case 'villager': e.talk(); break;
       case 'healer': {
         G.hp = maxHp(); G.mp = maxMp();
         if (G.pet) { G.pet.dead = false; G.pet.hp = G.pet.maxHp; if (G.petAwayTime <= 0) G.pet.root.visible = true; }
         this.fx.ring(G.player.pos, 0x66ff88, 2.2, 0.6);
         this.fx.emit(G.player.pos.clone().setY(0.3), { count: 40, color: 0x88ffaa, speed: 1, up: 4, life: 1, size: 0.3, spread: 0.7 });
-        sfx('heal');
+        sfx('kindle'); setTimeout(() => sfx('heal'), 250);
         msg('"Go with the light, child." You and your pet are fully healed.', '#b3e6ff');
         const spent = Object.values(G.skills).reduce((a, b) => a + b, 0);
         if (spent > 0 && G.lvl >= 3) {
@@ -544,7 +546,7 @@ class Main {
         break;
       case 'chest': {
         e.openChest();
-        sfx('gold');
+        sfx('chest');
         this.fx.emit(e.pos.clone().setY(0.8), { count: 30, color: 0xffd84d, speed: 3, up: 3, life: 0.8, size: 0.25 });
         G.level.dropLoot(e.pos.clone(), G.level.floor + 1, Math.random() < 0.3, false);
         break;
@@ -566,6 +568,51 @@ class Main {
         break;
       }
     }
+  }
+
+  // Gomo pack ambience for the level, layered under the music (rain: see rainy())
+  levelAmbience(kind, floor, arrive) {
+    this.ambKind = kind; this.ambFloor = floor;
+    if (this.rain === undefined || (kind === 'town' && arrive !== 'door')) this.rain = Math.random() < 0.25;
+    const list = [];
+    if (kind === 'dungeon') {
+      const swamp = Math.floor((floor - 1) / 3) % 4 === 2; // the green, mossy floors
+      list.push(['catacombs_loop', swamp ? 0.3 : 0.5]);
+      if (swamp) list.push(['cursed_swamp_loop', 0.55]);
+      if (floor < 10) list.push(['ruined_cathedral_loop', 0.3]);
+    } else if (kind === 'interior') list.push(['ruined_cathedral_loop', 0.35]);
+    else { list.push(['distant_battlefield_loop', 0.3], ['wind_loop', 0.4]); if (this.rainy()) list.push(['rain_loop', 0.5]); }
+    setAmbience(list);
+  }
+  // the game has no weather system, so rain is only a sound: each arrival in town has a one in four chance of rain
+  rainy() { return !!this.rain; }
+  // per-frame steering of the looping layers: hero footsteps (rate follows speed), giant footsteps (volume follows
+  // distance), nearest fire crackle, and the war drums under boss fights and big hordes
+  audioTick(dt, paused) {
+    const L = G.level, P = G.player;
+    if (!L || !P || paused || this.menuMode) { for (const n of ['pstep', 'gstep', 'fire', 'drum']) setLayer(n, 0, null, 0.3); return; }
+    const px = P.pos.x, pz = P.pos.z;
+    const lp = this._ap || (this._ap = { x: px, z: pz, v: 0 });
+    const v = Math.hypot(px - lp.x, pz - lp.z) / Math.max(dt, 0.001);
+    lp.x = px; lp.z = pz; lp.v += (Math.min(v, 14) - lp.v) * Math.min(1, dt * 8);
+    layer('pstep', 'player_footsteps_loop');
+    setLayer('pstep', !P.dead && lp.v > 0.6 ? 0.5 : 0, Math.max(0.7, Math.min(1.6, lp.v / 5.5)), 0.12);
+    this._at = (this._at || 0) - dt; if (this._at > 0) return;
+    this._at = 0.1;
+    let nearest = 99, big = 99, horde = 0, boss = false;
+    for (const e of L.entities) {
+      if (e.type !== 'enemy' || e.dead) continue;
+      const d = Math.hypot(e.pos.x - px, e.pos.z - pz);
+      if (e.boss && d < 18) boss = true;
+      if (e.aggro && d < 14) horde++;
+      if (e.walking && e.sndKind === undefined) isGiant(e);
+      if (e.walking && e.sndKind === 'giant' && d < big) big = d;
+    }
+    layer('gstep', 'giant_knight_footstep_loop');
+    setLayer('gstep', big < 26 ? 0.8 * Math.pow(1 - big / 26, 1.6) : 0, 1, 0.25);
+    if (L.flames) for (const f of L.flames) { const d = Math.hypot(f.x - px, f.z - pz); if (d < nearest) nearest = d; }
+    if (nearest < 14) { layer('fire', 'bonfire_crackle_loop'); setLayer('fire', 0.7 * Math.pow(1 - nearest / 14, 1.5), 1, 0.3); } else setLayer('fire', 0, null, 0.3);
+    if (boss || horde >= 10) { layer('drum', 'war_drum_beat_loop'); setLayer('drum', boss ? 0.5 : 0.35, 1, 1.2); } else setLayer('drum', 0, null, 2);
   }
 
   usePortal() {
@@ -647,7 +694,7 @@ class Main {
       G.mpPotions--; G.mp = Math.min(maxMp(), G.mp + maxMp() * 0.6);
       this.fx.emit(G.player.pos.clone().setY(0.5), { count: 24, color: 0x4488ff, speed: 0.8, up: 3, life: 0.8, size: 0.25, spread: 0.5 });
     }
-    sfx('heal');
+    sfx('drink');
     Barks.hero(kind === 'hp' ? 'potion' : 'mana', 0.35);
   }
   castSlot(slot) {
@@ -884,7 +931,7 @@ class Main {
         // boss music when a living guardian is close
         if (L.kind === 'dungeon') {
           const boss = L.entities.find((e) => e.type === 'enemy' && e.boss && !e.dead && flatDist(e.pos, G.player.pos) < 16);
-          if (!!boss !== this.bossMusic) this.bossMusic = !!boss;
+          if (!!boss !== this.bossMusic) { this.bossMusic = !!boss; if (boss) sfx('fog'); }  // crossing into a guardian's room
           playMusic(boss ? (boss.data.final ? 'final' : L.floor >= 50 ? 'boss_deep' : 'boss') : dungeonTrack(L.floor));
         }
       }
@@ -909,6 +956,7 @@ class Main {
       L.sun.target.position.copy(this.camFocus);
       if (this.sky) this.sky.update(dt, L, this.camFocus, this.fx, !(this.ui.open.pause || this.ui.open.death || this.ui.open.settings));
       if (L.safe && !this.menuMode) playMusic(daylight() < 0.25 ? 'town_night' : 'town');
+      this.audioTick(dt, paused);
       this.ui.update(dt);
       Barks.update(dt);
       document.body.style.cursor = G.player.hover ? (G.player.hover.type === 'enemy' ? 'crosshair' : 'pointer') : 'default';

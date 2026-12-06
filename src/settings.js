@@ -1,7 +1,8 @@
-import { Audio, applyVolumes } from './audio.js';
+import { Audio, applyVolumes, refreshMusic } from './audio.js';
 const KEY = 'hollowmere_settings_v1';
 export const Settings = {
   master: 0.8, music: 0.55, sfx: 0.8,
+  soundtrack: 'gomo', // 'gomo' = the Hollowmere sound pack, 'mine' = the owner's own tracks and the generated music
   quality: 'high', // low | medium | high | ultra
   renderScale: 1,
   adaptiveRes: true, // lower the 3D resolution a little whenever the frame rate dips below 60
@@ -47,7 +48,7 @@ export function loadSettings() {
   syncAudio();
 }
 export function saveSettings() { try { localStorage.setItem(KEY, JSON.stringify(Settings)); } catch (e) { /* storage blocked */ } syncAudio(); }
-function syncAudio() { Audio.vol.master = Settings.master; Audio.vol.music = Settings.music; Audio.vol.sfx = Settings.sfx; applyVolumes(); }
+function syncAudio() { Audio.vol.master = Settings.master; Audio.vol.music = Settings.music; Audio.vol.sfx = Settings.sfx; const st = Audio.soundtrack; Audio.soundtrack = Settings.soundtrack === 'mine' ? 'mine' : 'gomo'; applyVolumes(); if (st !== Audio.soundtrack) refreshMusic(); }
 
 export function gpuName() {
   try {
