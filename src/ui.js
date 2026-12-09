@@ -389,7 +389,11 @@ export class UI {
     const s = big ? Math.floor(size / Math.max(L.w, L.h)) : 6;
     const [pcx, pcy] = L.cellOf(G.player.pos);
     const ox = big ? 0 : size / 2 - pcx * s - s / 2, oy = big ? 0 : size / 2 - pcy * s - s / 2;
-    for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
+    // Canvas already clips these tiles. Avoid submitting off-canvas cells;
+    // a one-pixel margin preserves dungeon outline strokes at the edges.
+    const x0 = Math.max(0, Math.floor((-ox - 1) / s)), x1 = Math.min(L.w, Math.ceil((size - ox + 1) / s));
+    const y0 = Math.max(0, Math.floor((-oy - 1) / s)), y1 = Math.min(L.h, Math.ceil((size - oy + 1) / s));
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       if (!town && !L.explored[L.idx(x, y)]) continue;
       const v = L.cells[L.idx(x, y)];
       if (v === 0) { if (town) { ctx.fillStyle = '#3a3026'; } else continue; }
@@ -398,7 +402,7 @@ export class UI {
     }
     if (!town) {
       ctx.strokeStyle = '#b8a888'; ctx.lineWidth = 1;
-      for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
         if (!L.explored[L.idx(x, y)] || L.cells[L.idx(x, y)] === 0) continue;
         for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) if (L.cells[L.idx(x + dx, y + dy)] === 0) {
           ctx.beginPath();

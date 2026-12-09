@@ -9,3 +9,18 @@ Enable only for controlled comparisons with `?floorChunks=1` on the browser URL.
 - This is a geometry workload result, not a measured FPS gain. The extra draws could outweigh the benefit. Enable by default only after before/after GPU timing and actual gameplay checks on representative devices. Compare identical settings with dynamic resolution disabled, include p50/p95/p99 frame times, and check stability during dungeon combat and room transitions.
 
 The normal browser bundles built using lockfile-verified Three.js and esbuild. A real Chromium run was unavailable in the test environment.
+
+## Minimap and exploration
+
+The small map skips terrain outside the canvas while preserving any edge
+strokes. The full map and entity markers retain their draw ordering. The
+exploration disk updates when the player crosses a tile boundary (or when
+the radius or level buffer changes), rather than on every frame.
+
+Run `node tools/bench-minimap.mjs [baselineGitRef]` to repeat the operation
+comparison. Across 400 view configurations, visible draw commands, including
+markers, matched. For the small map cases, terrain reads fell from 1,049,250
+to 193,032 and paint calls from 608,750 to 97,661. Across a synthetic
+6,000-frame route with varying radius and a map replacement, exploration
+tile writes fell from 791,289 to 58,855 with identical end state. These
+are operation counts, not measured FPS or a GPU benchmark.

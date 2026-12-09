@@ -384,6 +384,12 @@ export class Level {
 
   explore(p, radius = 7) {
     const [cx, cy] = this.cellOf(p);
+    // Exploration only grows during a level. Revisit the disk when its cell,
+    // radius, or backing map changes, not on every stationary frame.
+    if (this.explored === this.lastExploreMap && cx === this.lastExploreX &&
+        cy === this.lastExploreY && radius === this.lastExploreRadius) return;
+    this.lastExploreMap = this.explored;
+    this.lastExploreX = cx; this.lastExploreY = cy; this.lastExploreRadius = radius;
     for (let y = cy - radius; y <= cy + radius; y++) for (let x = cx - radius; x <= cx + radius; x++)
       if (x >= 0 && y >= 0 && x < this.w && y < this.h && (x - cx) ** 2 + (y - cy) ** 2 <= radius * radius) this.explored[this.idx(x, y)] = 1;
   }
