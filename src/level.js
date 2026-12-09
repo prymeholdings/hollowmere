@@ -14,6 +14,10 @@ import { weatherize, groundDetail, addDetail, grassField, flowers, grimeTexture 
 
 export const CELL = 2;
 
+// Keep the experiment opt-in until hardware frame-time benchmarks show a win.
+const floorChunking = typeof location !== 'undefined' &&
+  new URLSearchParams(location.search).get('floorChunks') === '1';
+
 export const TOWN_W = 84, TOWN_H = 80;
 // rows of buildings packed along a street: names cycle, widths come from the footprint (homes ~2.4 cells, big buildings ~4)
 const HOMES = ['building_home_A_red', 'building_home_B_green', 'building_home_A_yellow', 'building_home_B_blue', 'building_home_A_green', 'building_home_B_red', 'building_home_A_blue', 'building_home_B_yellow'];
@@ -432,23 +436,40 @@ export class Level {
   instancedProp(name, list, opts = {}) {
     const src = propMesh(name);
     if (!src || !list.length) return null;
-    const im = new THREE.InstancedMesh(src.geometry, opts.material || src.material, list.length);
     const m4 = new THREE.Matrix4();
     const srcM = new THREE.Matrix4();
+    const noRotation = new THREE.Quaternion();
+    const unitScale = new THREE.Vector3(1, 1, 1);
+    const tint = new THREE.Color();
     src.updateWorldMatrix(true, false);
     srcM.copy(src.matrixWorld);
-    list.forEach((it, i) => {
-      m4.compose(it.p, it.q || new THREE.Quaternion(), it.s || new THREE.Vector3(1, 1, 1));
-      m4.multiply(srcM);
-      im.setMatrixAt(i, m4);
-      if (it.c) im.setColorAt(i, new THREE.Color(it.c));
-    });
-    im.instanceMatrix.needsUpdate = true;
-    if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    im.castShadow = opts.cast ?? true;
-    im.receiveShadow = true;
-    this.root.add(im);
-    return im;
+    const batches = new Map();
+    if (opts.chunkSize && list.length >= 128) {
+      // Keep instance buffers local so Three.js can skip distant floor meshes.
+      // Shared geometry/materials and all original transforms are preserved.
+      for (const it of list) {
+        const key = `${Math.floor(it.p.x / opts.chunkSize)},${Math.floor(it.p.z / opts.chunkSize)}`;
+        const batch = batches.get(key);
+        if (batch) batch.push(it); else batches.set(key, [it]);
+      }
+    } else batches.set('', list);
+    let first = null;
+    for (const batch of batches.values()) {
+      const im = new THREE.InstancedMesh(src.geometry, opts.material || src.material, batch.length);
+      batch.forEach((it, i) => {
+        m4.compose(it.p, it.q || noRotation, it.s || unitScale).multiply(srcM);
+        im.setMatrixAt(i, m4);
+        if (it.c) im.setColorAt(i, tint.set(it.c));
+      });
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.castShadow = opts.cast ?? true;
+      im.receiveShadow = true;
+      if (opts.chunkSize) im.name = `dungeon-floor:${name}`;
+      this.root.add(im);
+      first ??= im;
+    }
+    return first;
   }
 
   placeProp(name, p, scale = 1, ry = 0) {
@@ -477,7 +498,7 @@ export class Level {
       else if (r < 0.95) floors.floor_tile_small_broken_A.push({ p, q, c: tint });
       else floors.floor_tile_small_weeds_A.push({ p, q, c: tint });
     }
-    for (const k in floors) this.instancedProp(k, floors[k], { cast: false });
+    for (const k in floors) this.instancedProp(k, floors[k], { cast: false, chunkSize: floorChunking ? 12 * CELL : 0 });
     // walls along floor/solid edges
     const walls = { wall: [], wall_cracked: [], wall_broken: [] };
     const low = [];
