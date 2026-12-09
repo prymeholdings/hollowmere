@@ -320,18 +320,46 @@ export class Level {
 
   astar(a, b) {
     const W = this.w, N = W * this.h;
-    const g = new Float32Array(N).fill(Infinity);
-    const came = new Int32Array(N).fill(-1);
-    const closed = new Uint8Array(N);
+    // Path searches are synchronous. Reuse scratch space on this level; the
+    // returned waypoints are independent of these buffers.
+    if (!this.pathScratch || this.pathScratch.g.length !== N) {
+      this.pathScratch = { g: new Float32Array(N), came: new Int32Array(N),
+        closed: new Uint8Array(N), nodes: [], scores: [] };
+    }
+    const { g, came, closed, nodes, scores } = this.pathScratch;
+    g.fill(Infinity); came.fill(-1); closed.fill(0);
     const start = a[1] * W + a[0], goal = b[1] * W + b[0];
-    const heap = [];
-    const push = (i, f) => { heap.push([f, i]); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
-    const pop = () => { const top = heap[0]; const last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m; } } return top; };
+    let size = 0;
+    // Keep the original strict comparisons and left-child-first tie order.
+    const push = (i, f) => {
+      let c = size++;
+      while (c > 0) {
+        const p = (c - 1) >> 1;
+        if (scores[p] <= f) break;
+        nodes[c] = nodes[p]; scores[c] = scores[p]; c = p;
+      }
+      nodes[c] = i; scores[c] = f;
+    };
+    const pop = () => {
+      const top = nodes[0], last = nodes[--size], f = scores[size];
+      if (!size) return top;
+      let c = 0;
+      for (;;) {
+        const l = 2 * c + 1, r = l + 1;
+        let m = c, best = f;
+        if (l < size && scores[l] < best) { m = l; best = scores[l]; }
+        if (r < size && scores[r] < best) { m = r; best = scores[r]; }
+        if (m === c) break;
+        nodes[c] = nodes[m]; scores[c] = best; c = m;
+      }
+      nodes[c] = last; scores[c] = f;
+      return top;
+    };
     const hfn = (i) => { const dx = Math.abs((i % W) - b[0]), dy = Math.abs(((i / W) | 0) - b[1]); return dx + dy + (Math.SQRT2 - 2) * Math.min(dx, dy); };
     g[start] = 0; push(start, hfn(start));
     let iter = 0;
-    while (heap.length && iter++ < 6000) {
-      const [, cur] = pop();
+    while (size && iter++ < 6000) {
+      const cur = pop();
       if (cur === goal) break;
       if (closed[cur]) continue;
       closed[cur] = 1;

@@ -37,3 +37,22 @@ A separate running-game check in headless Chrome 159 with SwiftShader matched
 25,347 target selections across town and two seeded dungeon floors.
 Alternating six batches of 8,192 calls per method measured about 6–10% lower
 median CPU time for this routine in those scenes, not an FPS measurement.
+
+## Navigation search allocations
+
+A* reuses its per-level search buffers and heap storage instead of allocating
+three grid-sized arrays per search and a pair per heap entry. It preserves
+the same scores, neighbor order, priority ties, iteration cap, and corner
+checks. Returned waypoints do not reference the reused buffers.
+
+Run `node tools/bench-pathfinding.mjs [baselineGitRef]` to compare exact
+world-space routes and check that later searches do not mutate a route.
+The fixture covers 5,760 queries across 36 grids, including open, blocked,
+and disconnected areas.
+
+In a running Chrome 159 build (SwiftShader, Low settings), 2,104 route
+comparisons on the actual town and dungeon layouts (floors 1 and 40) matched
+exactly, including 304 routes from live entity positions. In eight alternating
+passes per layout, median route-batch CPU time fell from 93.6 to 48.5 ms in town,
+74.6 to 46.9 ms on floor 1, and 69.1 to 41.4 ms on floor 40. These deliberately
+path-heavy batches isolate the routine; they are not frame times or hardware FPS.
