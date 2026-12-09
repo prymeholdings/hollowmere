@@ -24,3 +24,16 @@ to 193,032 and paint calls from 608,750 to 97,661. Across a synthetic
 6,000-frame route with varying radius and a map replacement, exploration
 tile writes fell from 791,289 to 58,855 with identical end state. These
 are operation counts, not measured FPS or a GPU benchmark.
+
+## Per-frame pointer targeting
+
+Pointer targeting now uses scalar arithmetic instead of allocating two
+temporary vectors per eligible entity. It retains hit order, strict radius
+checks and the existing handling of hits behind the ray origin.
+
+`node tools/bench-picking.mjs [baselineGitRef]` compares the original and
+updated methods over 20,000 deterministic rays, plus explicit edge cases.
+A separate running-game check in headless Chrome 159 with SwiftShader matched
+25,347 target selections across town and two seeded dungeon floors.
+Alternating six batches of 8,192 calls per method measured about 6–10% lower
+median CPU time for this routine in those scenes, not an FPS measurement.

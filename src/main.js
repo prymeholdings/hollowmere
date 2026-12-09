@@ -772,15 +772,20 @@ class Main {
     this.raycaster.setFromCamera(this.mouse, this.camera);
     const ray = this.raycaster.ray;
     let best = null, bestT = Infinity;
-    const c = new THREE.Vector3();
+    const { origin, direction } = ray;
+    const dx = direction.x, dy = direction.y, dz = direction.z;
     for (const e of G.level.entities) {
       if (e.dead || !(e.type === 'enemy' || e.type === 'loot' || e.type === 'interact') || !e.root.visible) continue;
-      c.copy(e.pos).setY(e.pickH);
-      const v = c.clone().sub(ray.origin);
-      const t = v.dot(ray.direction);
-      const d = v.sub(ray.direction.clone().multiplyScalar(t)).length();
+      const p = e.pos;
+      const x = p.x - origin.x, y = e.pickH - origin.y, z = p.z - origin.z;
+      const t = x * dx + y * dy + z * dz;
+      // Targeting keeps the original distance and nearest-hit rules.
+      // Avoid allocating two temporary vectors per candidate on every frame.
+      if (!(t < bestT)) continue;
+      const rx = x - dx * t, ry = y - dy * t, rz = z - dz * t;
+      const d = Math.sqrt(rx * rx + ry * ry + rz * rz);
       const r = e.pickR * (e.type === 'enemy' ? 1.15 : 1);
-      if (d < r && t < bestT) { best = e; bestT = t; }
+      if (d < r) { best = e; bestT = t; }
     }
     return best;
   }
